@@ -266,6 +266,11 @@ body.is-playing #miniPlay{animation:play-glow 1.8s ease-in-out infinite}
 #miniClose:active{transform:scale(.93)}
 body.has-mini #home{padding-bottom:128px}
 @media(prefers-reduced-motion:reduce){body.is-playing #miniPlay{animation:none!important}}
+
+/* ---------- Rolagem livre durante a reprodução ---------- */
+#followBtn{position:fixed;right:calc(16px + env(safe-area-inset-right));bottom:calc(198px + env(safe-area-inset-bottom));z-index:35;min-height:48px;padding:0 18px;border-radius:999px;border:1px solid rgba(245,166,35,.65);background:linear-gradient(180deg,var(--accent),var(--accent2));color:#1a1405;font-weight:800;font-size:15px;box-shadow:0 14px 34px rgba(0,0,0,.5);display:flex;align-items:center;gap:7px}
+#followBtn[hidden]{display:none!important}
+#followBtn:active{transform:scale(.97)}
 </style>
 </head>
 <body>
@@ -497,6 +502,7 @@ body.has-mini #home{padding-bottom:128px}
 </div>
 
 
+<button id="followBtn" type="button" hidden aria-label="Voltar para a fala atual e retomar o acompanhamento">↓ Fala atual</button>
 <div id="mini" hidden role="region" aria-label="Episódio tocando">
   <span id="miniBar" aria-hidden="true"><i id="miniFill"></i></span>
   <button id="miniOpen" type="button" aria-label="Abrir o episódio que está tocando">
@@ -594,6 +600,56 @@ function msHandlers(){
 
 
 /* Mini player: navegar pelo app sem parar o áudio */
+
+/* Rolagem livre: rolar manualmente pausa o acompanhamento da fala atual */
+var followLine=true,progScrollUntil=0,lastFollowIdx=-1;
+function scrollToLine(smooth){
+  var el=$("tx").children[idx];if(!el)return;
+  progScrollUntil=Date.now()+800;lastFollowIdx=idx;
+  el.scrollIntoView({block:"center",behavior:smooth?"smooth":"auto"});
+}
+function syncFollowBtn(){
+  var b=$("followBtn");if(!b)return;
+  var show=!followLine&&!!ep&&playing&&!$("player").hidden;
+  b.hidden=!show;
+  if(show){
+    var el=$("tx").children[idx],down=true;
+    if(el){var r=el.getBoundingClientRect();down=(r.top+r.height/2)>window.innerHeight/2}
+    b.textContent=(down?"\u2193":"\u2191")+" Fala atual";
+  }
+}
+function setFollow(v,scrollNow){
+  followLine=!!v;
+  if(followLine&&scrollNow&&!$("player").hidden)scrollToLine(true);
+  syncFollowBtn();
+}
+function manualScroll(){
+  if(!ep||$("player").hidden)return;
+  /* wheel/touch/pointer sao entrada do usuario; a rolagem programatica
+     (progScrollUntil) so gera evento scroll, que nao pausa o acompanhamento */
+  if(followLine){
+    followLine=false;
+    if(Date.now()<progScrollUntil)window.scrollTo(window.scrollX,window.scrollY);
+  }
+  syncFollowBtn();
+}
+(function(){
+  var startY=null;
+  window.addEventListener("wheel",function(){manualScroll()},{passive:true});
+  window.addEventListener("touchstart",function(e){startY=e.touches&&e.touches[0]?e.touches[0].clientY:null},{passive:true});
+  window.addEventListener("touchmove",function(e){
+    var y=e.touches&&e.touches[0]?e.touches[0].clientY:null;
+    if(startY!=null&&y!=null&&Math.abs(y-startY)>6)manualScroll();
+  },{passive:true});
+  window.addEventListener("pointerdown",function(e){startY=e.clientY});
+  window.addEventListener("pointermove",function(e){
+    if(e.buttons&&startY!=null&&Math.abs(e.clientY-startY)>6)manualScroll();
+  },{passive:true});
+  window.addEventListener("keydown",function(e){
+    if(["PageDown","PageUp","Home","End"].indexOf(e.key)>=0)manualScroll();
+  });
+  window.addEventListener("scroll",function(){syncFollowBtn()},{passive:true});
+})();
 function syncMini(){
   var m=$("mini");if(!m)return;
   var show=!!ep&&$("player").hidden;
@@ -608,11 +664,11 @@ function openPlayer(){
   if(!ep)return;
   $("cover").hidden=true;$("home").hidden=true;$("player").hidden=false;$("transport").hidden=false;
   document.title=msTitle(ep)+" · TalkProEnglish";
-  syncMini();mark();
-  var el=$("tx").children[idx];
-  if(el)el.scrollIntoView({block:"center"});
+  followLine=true;syncMini();mark();
+  scrollToLine(false);syncFollowBtn();
 }
 function closeMini(){
+  followLine=true;syncFollowBtn();
   stop();
   ep=null;idx=0;metaReady=false;wantPlay=false;pendingSeek=0;audioFailed=false;
   try{au.removeAttribute("src");au.load()}catch(e){}
@@ -647,9 +703,10 @@ function start(){
   playing=true;icon();
 }
 function stop(){wantPlay=false;playing=false;try{au.pause()}catch(e){} icon()}
-function icon(){$("play").innerHTML=playing?'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 4.5h4v15h-4zM13.5 4.5h4v15h-4z"/></svg>':'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.2v13.6c0 .9 1 1.5 1.8 1L20 13a1.15 1.15 0 0 0 0-2L9.8 4.2C9 3.7 8 4.3 8 5.2z"/></svg>';$("play").setAttribute("aria-label",playing?"Pausar":"Tocar");document.body.classList.toggle("is-playing",!!playing);var mp=$("miniPlay");if(mp){mp.innerHTML=playing?'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 4.5h4v15h-4zM13.5 4.5h4v15h-4z"/></svg>':'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.2v13.6c0 .9 1 1.5 1.8 1L20 13a1.15 1.15 0 0 0 0-2L9.8 4.2C9 3.7 8 4.3 8 5.2z"/></svg>';mp.setAttribute("aria-label",playing?"Pausar":"Tocar")}syncMini();msState()}
+function icon(){$("play").innerHTML=playing?'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 4.5h4v15h-4zM13.5 4.5h4v15h-4z"/></svg>':'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.2v13.6c0 .9 1 1.5 1.8 1L20 13a1.15 1.15 0 0 0 0-2L9.8 4.2C9 3.7 8 4.3 8 5.2z"/></svg>';$("play").setAttribute("aria-label",playing?"Pausar":"Tocar");document.body.classList.toggle("is-playing",!!playing);var mp=$("miniPlay");if(mp){mp.innerHTML=playing?'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 4.5h4v15h-4zM13.5 4.5h4v15h-4z"/></svg>':'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.2v13.6c0 .9 1 1.5 1.8 1L20 13a1.15 1.15 0 0 0 0-2L9.8 4.2C9 3.7 8 4.3 8 5.2z"/></svg>';mp.setAttribute("aria-label",playing?"Pausar":"Tocar")}syncMini();msState();syncFollowBtn()}
 function jump(i){
   if(!ep)return;
+  followLine=true;
   idx=Math.max(0,Math.min(ep.lines.length-1,i));
   repFrom=-1;
   var t=startsArr[idx]||0;
@@ -657,6 +714,8 @@ function jump(i){
   else pendingSeek=t;
   pos[ep.id]=idx;store.set("pos",pos);
   mark();
+  if(!$("player").hidden)scrollToLine(true);
+  syncFollowBtn();
 }
 function lineAt(t){
   var i=0;
@@ -683,10 +742,11 @@ function mark(){
   var tx=$("tx");
   for(var i=0;i<tx.children.length;i++)tx.children[i].classList.toggle("on",i===idx);
   msPos();
-  var el=tx.children[idx];
-  if(el&&playing&&!$("player").hidden)el.scrollIntoView({block:"center",behavior:"smooth"});
+  if(playing&&followLine&&!$("player").hidden&&idx!==lastFollowIdx)scrollToLine(true);
+  syncFollowBtn();
 }
 function load(e,auto,background){
+  followLine=true;lastFollowIdx=-1;syncFollowBtn();
   stop();ep=e;idx=pos[e.id]||0;repFrom=-1;audioFailed=false;
   startsArr=lineStarts(e);
   metaReady=false;wantPlay=false;pendingSeek=startsArr[idx]||0;
@@ -830,7 +890,9 @@ $("bar").addEventListener("click",function(e){
   if(metaReady){try{au.currentTime=t}catch(err){}}
   else pendingSeek=t;
   pos[ep.id]=idx;store.set("pos",pos);
+  followLine=true;
   mark();
+  if(!$("player").hidden)scrollToLine(true);
   if(!playing)start();
 });
 $("tx").addEventListener("click",function(e){
@@ -853,6 +915,7 @@ document.addEventListener("keydown",function(e){
   if(e.key==="ArrowLeft")jump(idx-1);
 });
 $("miniOpen").addEventListener("click",openPlayer);
+$("followBtn").addEventListener("click",function(){setFollow(true,true)});
 $("miniPlay").addEventListener("click",function(e){e.stopPropagation();playing?stop():start()});
 $("miniClose").addEventListener("click",function(e){e.stopPropagation();closeMini()});
 $("cover").addEventListener("click",function(){$("cover").hidden=true;$("home").hidden=false;renderGroups();renderGo();syncMini();window.scrollTo(0,0)});$("backCover").addEventListener("click",function(){$("player").hidden=true;$("transport").hidden=true;$("home").hidden=true;$("cover").hidden=false;document.title="TalkProEnglish";renderGo();syncMini();window.scrollTo(0,0)});var sp=store.get("speed","1");
