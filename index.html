@@ -242,6 +242,30 @@ body.is-playing .tbtn.main{animation:play-glow 1.8s ease-in-out infinite}
   .scene *,body.is-playing .ln.on .eq i,body.is-playing .tbtn.main,.ln.on .av{animation:none!important}
 }
 
+
+/* ---------- MINI PLAYER persistente ---------- */
+#mini{position:fixed;left:10px;right:10px;bottom:calc(10px + env(safe-area-inset-bottom));z-index:30;
+  max-width:740px;margin:0 auto;background:rgba(9,16,28,.94);border:1px solid rgba(245,166,35,.4);border-radius:18px;
+  box-shadow:0 18px 44px rgba(0,0,0,.55);-webkit-backdrop-filter:blur(16px) saturate(1.3);backdrop-filter:blur(16px) saturate(1.3);
+  padding:10px 8px 10px 14px;display:flex;align-items:center;gap:6px;overflow:hidden}
+#mini[hidden]{display:none!important}
+#miniBar{position:absolute;left:0;right:0;top:0;height:4px;background:rgba(255,255,255,.12)}
+#miniFill{display:block;height:100%;width:0%;background:linear-gradient(90deg,var(--accent),var(--accent2));box-shadow:0 0 10px rgba(245,166,35,.6)}
+#miniOpen{flex:1;min-width:0;min-height:48px;text-align:left;padding:2px 4px;display:block}
+#miniTitle{display:block;font-weight:780;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#miniTitle::before{content:"♪ ";color:var(--accent)}
+#miniMeta{display:block;color:var(--dim);font-size:12.5px;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#miniPlay{flex:none;width:52px;height:52px;border-radius:50%;border:none;color:var(--on-accent);padding:0;
+  background:linear-gradient(135deg,var(--accent),var(--accent2));box-shadow:0 10px 24px rgba(245,166,35,.35);
+  display:flex;align-items:center;justify-content:center;transition:transform .12s}
+#miniPlay:active{transform:scale(.93)}
+#miniPlay svg{width:24px;height:24px;fill:currentColor;display:block}
+body.is-playing #miniPlay{animation:play-glow 1.8s ease-in-out infinite}
+#miniClose{flex:none;width:44px;height:52px;border-radius:12px;color:var(--dim);font-size:20px;padding:0;
+  display:flex;align-items:center;justify-content:center}
+#miniClose:active{transform:scale(.93)}
+body.has-mini #home{padding-bottom:128px}
+@media(prefers-reduced-motion:reduce){body.is-playing #miniPlay{animation:none!important}}
 </style>
 </head>
 <body>
@@ -472,6 +496,17 @@ body.is-playing .tbtn.main{animation:play-glow 1.8s ease-in-out infinite}
   </div>
 </div>
 
+
+<div id="mini" hidden role="region" aria-label="Episódio tocando">
+  <span id="miniBar" aria-hidden="true"><i id="miniFill"></i></span>
+  <button id="miniOpen" type="button" aria-label="Abrir o episódio que está tocando">
+    <span id="miniTitle">TalkProEnglish</span>
+    <span id="miniMeta"></span>
+  </button>
+  <button id="miniPlay" type="button" aria-label="Pausar"></button>
+  <button id="miniClose" type="button" aria-label="Parar e fechar o mini player">&#10005;</button>
+</div>
+
 <audio id="au" preload="auto"></audio>
 
 <script>
@@ -557,6 +592,35 @@ function msHandlers(){
   });
 }
 
+
+/* Mini player: navegar pelo app sem parar o áudio */
+function syncMini(){
+  var m=$("mini");if(!m)return;
+  var show=!!ep&&$("player").hidden;
+  m.hidden=!show;
+  document.body.classList.toggle("has-mini",!!show);
+  if(show&&ep){
+    $("miniTitle").textContent=msTitle(ep);
+    $("miniMeta").textContent=ep.level+" · "+CAT[ep.category]+" · Episódio "+ep.n+" · fala "+(idx+1)+" de "+ep.lines.length;
+  }
+}
+function openPlayer(){
+  if(!ep)return;
+  $("cover").hidden=true;$("home").hidden=true;$("player").hidden=false;$("transport").hidden=false;
+  document.title=msTitle(ep)+" · TalkProEnglish";
+  syncMini();mark();
+  var el=$("tx").children[idx];
+  if(el)el.scrollIntoView({block:"center"});
+}
+function closeMini(){
+  stop();
+  ep=null;idx=0;metaReady=false;wantPlay=false;pendingSeek=0;audioFailed=false;
+  try{au.removeAttribute("src");au.load()}catch(e){}
+  if(MS){try{MS.metadata=null;MS.playbackState="none"}catch(e){}}
+  document.title="TalkProEnglish";
+  syncMini();renderGroups();renderGo();
+}
+
 function rate(){return parseFloat($("speed").value)||1}
 function estDur(e){var s=0;e.lines.forEach(function(l){s+=words(l.t)/2.55+.45});return s}
 function lineStarts(e){
@@ -583,7 +647,7 @@ function start(){
   playing=true;icon();
 }
 function stop(){wantPlay=false;playing=false;try{au.pause()}catch(e){} icon()}
-function icon(){$("play").innerHTML=playing?'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 4.5h4v15h-4zM13.5 4.5h4v15h-4z"/></svg>':'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.2v13.6c0 .9 1 1.5 1.8 1L20 13a1.15 1.15 0 0 0 0-2L9.8 4.2C9 3.7 8 4.3 8 5.2z"/></svg>';$("play").setAttribute("aria-label",playing?"Pausar":"Tocar");document.body.classList.toggle("is-playing",!!playing);msState()}
+function icon(){$("play").innerHTML=playing?'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 4.5h4v15h-4zM13.5 4.5h4v15h-4z"/></svg>':'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.2v13.6c0 .9 1 1.5 1.8 1L20 13a1.15 1.15 0 0 0 0-2L9.8 4.2C9 3.7 8 4.3 8 5.2z"/></svg>';$("play").setAttribute("aria-label",playing?"Pausar":"Tocar");document.body.classList.toggle("is-playing",!!playing);var mp=$("miniPlay");if(mp){mp.innerHTML=playing?'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 4.5h4v15h-4zM13.5 4.5h4v15h-4z"/></svg>':'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.2v13.6c0 .9 1 1.5 1.8 1L20 13a1.15 1.15 0 0 0 0-2L9.8 4.2C9 3.7 8 4.3 8 5.2z"/></svg>';mp.setAttribute("aria-label",playing?"Pausar":"Tocar")}syncMini();msState()}
 function jump(i){
   if(!ep)return;
   idx=Math.max(0,Math.min(ep.lines.length-1,i));
@@ -613,16 +677,16 @@ function onTime(){
 }
 function mark(){
   var all=durNow(),now=metaReady?(au.currentTime||0):(startsArr[idx]||0);
-  $("fill").style.width=(all?Math.min(100,now/all*100):0)+"%";
+  $("fill").style.width=(all?Math.min(100,now/all*100):0)+"%";var mf=$("miniFill");if(mf)mf.style.width=(all?Math.min(100,now/all*100):0)+"%";
   $("tnow").textContent=fmt(now);$("tall").textContent=fmt(all);
   $("tline").textContent=ep?("fala "+(idx+1)+" de "+ep.lines.length):"";
   var tx=$("tx");
   for(var i=0;i<tx.children.length;i++)tx.children[i].classList.toggle("on",i===idx);
   msPos();
   var el=tx.children[idx];
-  if(el&&playing)el.scrollIntoView({block:"center",behavior:"smooth"});
+  if(el&&playing&&!$("player").hidden)el.scrollIntoView({block:"center",behavior:"smooth"});
 }
-function load(e,auto){
+function load(e,auto,background){
   stop();ep=e;idx=pos[e.id]||0;repFrom=-1;audioFailed=false;
   startsArr=lineStarts(e);
   metaReady=false;wantPlay=false;pendingSeek=startsArr[idx]||0;
@@ -636,15 +700,15 @@ function load(e,auto){
   }).join("");
   renderTx();
   $("voc").innerHTML=(e.vocab||[]).map(function(v){return "<div><b>"+esc(v.en)+"</b><span>"+esc(v.pt)+"</span></div>"}).join("");
-  $("cover").hidden=true;$("home").hidden=true;$("player").hidden=false;$("transport").hidden=false;
+  if(!background){$("cover").hidden=true;$("home").hidden=true;$("player").hidden=false;$("transport").hidden=false}
   document.title=e.title+" · TalkProEnglish";var tt=$("tTitle");if(tt)tt.textContent=e.title;
   msMeta();msState();
   au.src="audio/"+e.id+".mp3";
   au.playbackRate=rate();
   try{au.load()}catch(err){}
-  mark();
+  mark();syncMini();
   if(auto)start();
-  window.scrollTo(0,0);
+  if(!background)window.scrollTo(0,0);
 }
 function renderTx(){
   $("tx").innerHTML=ep.lines.map(function(l,i){
@@ -659,13 +723,12 @@ function goEp(d,auto){
   if(!ep)return;
   var L=EPS.filter(function(e){return e.level===ep.level});
   var i=L.indexOf(ep),n=L[(i+d+L.length)%L.length];
-  if(n)load(n,auto);
+  if(n)load(n,auto,$("player").hidden);
 }
 function showHome(){
-  stop();
   $("player").hidden=true;$("transport").hidden=true;$("cover").hidden=true;$("home").hidden=false;
   document.title="TalkProEnglish";
-  renderGroups();renderGo();
+  renderGroups();renderGo();syncMini();mark();
   window.scrollTo(0,0);
 }
 function renderGo(){
@@ -789,7 +852,10 @@ document.addEventListener("keydown",function(e){
   if(e.key==="ArrowRight")jump(idx+1);
   if(e.key==="ArrowLeft")jump(idx-1);
 });
-$("cover").addEventListener("click",function(){$("cover").hidden=true;$("home").hidden=false;renderGroups();renderGo();window.scrollTo(0,0)});$("backCover").addEventListener("click",function(){stop();$("player").hidden=true;$("transport").hidden=true;$("home").hidden=true;$("cover").hidden=false;document.title="TalkProEnglish";renderGo();window.scrollTo(0,0)});var sp=store.get("speed","1");
+$("miniOpen").addEventListener("click",openPlayer);
+$("miniPlay").addEventListener("click",function(e){e.stopPropagation();playing?stop():start()});
+$("miniClose").addEventListener("click",function(e){e.stopPropagation();closeMini()});
+$("cover").addEventListener("click",function(){$("cover").hidden=true;$("home").hidden=false;renderGroups();renderGo();syncMini();window.scrollTo(0,0)});$("backCover").addEventListener("click",function(){$("player").hidden=true;$("transport").hidden=true;$("home").hidden=true;$("cover").hidden=false;document.title="TalkProEnglish";renderGo();syncMini();window.scrollTo(0,0)});var sp=store.get("speed","1");
 for(var i=0;i<$("speed").options.length;i++)if($("speed").options[i].value===String(sp))$("speed").value=String(sp);
 msHandlers();syncSwitches();renderChips();renderGroups();renderGo();syncSpeedBtn();icon();
 })();
