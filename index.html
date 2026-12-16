@@ -494,14 +494,6 @@ body.has-mini #home{padding-bottom:128px}
         <option value="1" selected>1×</option><option value="1.1">1.1×</option><option value="1.25">1.25×</option>
       </select>
     </div>
-    <div class="row sync-row">
-      <div><p><b>Ajuste da legenda</b></p><p class="sub">+ atrasa, − adianta</p></div>
-      <div class="sync-ctl">
-        <button class="sync-btn" id="syncMinus" type="button" aria-label="Adiantar a legenda em meio segundo">−</button>
-        <span id="syncVal" aria-live="polite">0,0s</span>
-        <button class="sync-btn" id="syncPlus" type="button" aria-label="Atrasar a legenda em meio segundo">+</button>
-      </div>
-    </div>
   </div>
 
   <section>
@@ -587,7 +579,7 @@ var au=$("au"),startsArr=[],metaReady=false,wantPlay=false,pendingSeek=0,repFrom
    syncOffset > 0 atrasa a troca de fala; < 0 adianta. Nao altera o audio. */
 var SYNC_BASE_LAG=0.4;
 function syncKey(){return "syncOffset-"+lang}
-function syncOffset(){var v=parseFloat(store.get(syncKey(),0));return isFinite(v)?Math.max(-5,Math.min(5,v)):0}
+function syncOffset(){return 0}
 function exactArr(e){if(!e)return null;var tt=(typeof lang!=="undefined"&&lang==="es")?e.t_es:e.t_en;return (tt&&tt.length===e.lines.length)?tt:null} function syncLag(){return (exactArr(ep)?0:SYNC_BASE_LAG)+syncOffset()}
 function fmtSync(v){return (v>0?"+":v<0?"\u2212":"")+Math.abs(v).toFixed(1).replace(".",",")+"s"}
 function syncSyncCtl(){
@@ -1010,8 +1002,6 @@ document.addEventListener("keydown",function(e){
 });
 $("miniOpen").addEventListener("click",openPlayer);
 $("followBtn").addEventListener("click",function(){setFollow(true,true)});
-$("syncMinus").addEventListener("click",function(){setSyncOffset(syncOffset()-0.5)});
-$("syncPlus").addEventListener("click",function(){setSyncOffset(syncOffset()+0.5)});
 $("miniPlay").addEventListener("click",function(e){e.stopPropagation();playing?stop():start()});
 $("miniClose").addEventListener("click",function(e){e.stopPropagation();closeMini()});
 $("cover").addEventListener("click",function(){$("cover").hidden=true;$("home").hidden=false;renderGroups();renderGo();syncMini();window.scrollTo(0,0)});$("backCover").addEventListener("click",function(){$("player").hidden=true;$("transport").hidden=true;$("home").hidden=true;$("cover").hidden=false;document.title="TalkProEnglish";renderGo();syncMini();window.scrollTo(0,0)});var sp=store.get("speed","1");
