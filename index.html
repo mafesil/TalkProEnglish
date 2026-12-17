@@ -595,6 +595,7 @@ function setSyncOffset(v){
 
 /* Reprodução com a tela bloqueada: Media Session (controles na tela de bloqueio) */
 var MS=("mediaSession" in navigator)?navigator.mediaSession:null;
+try{if(navigator.audioSession)navigator.audioSession.type="playback"}catch(e){}
 function msTitle(e){return (typeof T==="function")?T(e):e.title}
 function msMeta(){
   if(!MS||!ep||typeof MediaMetadata==="undefined")return;
@@ -631,9 +632,11 @@ function seekBy(dt){
 function msHandlers(){
   if(!MS||!MS.setActionHandler)return;
   function on(a,fn){try{MS.setActionHandler(a,fn)}catch(e){}}
-  on("play",function(){start()});
-  on("pause",function(){stop()});
-  on("stop",function(){stop()});
+  /* Sem handlers de play/pause/stop de propósito: no app instalado do iOS
+     (tela inicial), o sistema suspende o JavaScript com a tela bloqueada e
+     o handler não roda — o play da tela de bloqueio morria. Sem handler, o
+     próprio iOS pausa e retoma o elemento de áudio nativamente; o estado
+     do app acompanha pelos eventos play/pause do áudio. */
   on("seekbackward",function(d){seekBy(-((d&&d.seekOffset)||10))});
   on("seekforward",function(d){seekBy((d&&d.seekOffset)||10)});
   on("previoustrack",function(){goEp(-1,true)});
