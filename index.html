@@ -273,12 +273,6 @@ body.has-mini #home{padding-bottom:128px}
 #followBtn:active{transform:scale(.97)}
 
 /* Ajuste fino de sincronia da legenda */
-.sync-row>div:first-child{flex:1 1 0;min-width:0;max-width:calc(100% - 164px)}
-.sync-ctl{display:flex;align-items:center;gap:6px;flex:none}
-.sync-btn{flex:none;width:44px;height:44px;border-radius:12px;border:1px solid var(--border);background:var(--surface2);color:var(--text);font-size:20px;font-weight:800;display:flex;align-items:center;justify-content:center;padding:0}
-.sync-btn:active{transform:scale(.94)}
-.sync-btn:disabled{opacity:.35}
-#syncVal{flex:none;min-width:48px;text-align:center;font-weight:800;font-variant-numeric:tabular-nums;color:var(--accent)}
 
 /* ===== seletor de idioma EN/ES ===== */
 .lang-seg{display:inline-flex;background:var(--surface2,#262c37);border:1px solid var(--border,#323a48);border-radius:999px;padding:3px;gap:3px}
@@ -452,7 +446,7 @@ body.has-mini #home{padding-bottom:128px}
         <div><p><b>Repetir cada fala</b></p><p class="sub">Cada fala toca duas vezes antes de avançar.</p></div>
         <button class="switch" id="swRep" role="switch" aria-checked="false" aria-label="Repetir cada fala duas vezes"><i></i></button>
       </div>
-      <p class="note" style="margin:10px 0 0">Os episódios tocam com as vozes naturais a partir das pastas <b>audio</b> (inglês) e <b>audio-es</b> (espanhol), que acompanham este index.html. Ao copiar ou hospedar, mantenha as duas pastas junto do index.html, na mesma pasta.</p>
+      <p class="note" style="margin:10px 0 0">Versão 2026-12-17</p>
     </div>
   </section>
 
@@ -513,7 +507,7 @@ body.has-mini #home{padding-bottom:128px}
       <span class="t-title" id="tTitle">TalkProEnglish</span>
       <button class="speed-btn" id="speedBtn" type="button" aria-label="Velocidade de reprodução: toque para mudar">1×</button>
     </div>
-    <button class="bar" id="bar" type="button" aria-label="Progresso do episódio: toque para pular"><i id="fill" style="width:0%"></i></button>
+    <button class="bar" id="bar" type="button" role="slider" aria-label="Progresso do episódio: toque para pular" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-valuetext="0:00 de 0:00"><i id="fill" style="width:0%"></i></button>
     <div class="times"><span id="tnow">0:00</span><span id="tline"></span><span id="tall">0:00</span></div>
     <div class="tbtns">
       <button class="tbtn" id="prevEp" type="button" aria-label="Episódio anterior"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5h2.4v14H6zM20 5.8v12.4c0 .9-1 1.5-1.8 1L9.6 13a1.15 1.15 0 0 1 0-2l8.6-6.2c.8-.5 1.8.1 1.8 1z"/></svg></button>
@@ -573,25 +567,12 @@ function DUR(e){return lang==="es"?(e.dur_es||0):(e.dur||0)}
 function pkey(id){return lang+":"+id}
 function syncLangBtns(){document.querySelectorAll(".lang-btn").forEach(function(b){b.setAttribute("aria-pressed",b.getAttribute("data-lang")===lang?"true":"false")})}
 
-var au=$("au"),startsArr=[],metaReady=false,wantPlay=false,pendingSeek=0,repFrom=-1,audioFailed=false,holdIdx=-1;
+var au=$("au"),startsArr=[],metaReady=false,wantPlay=false,pendingSeek=0,repFrom=-1,audioFailed=false,holdIdx=-1,endTimer=null;
 
-/* Sincronia da legenda: destaque levemente atrasado + ajuste fino do usuario.
-   syncOffset > 0 atrasa a troca de fala; < 0 adianta. Nao altera o audio. */
+/* Sincronia da legenda: destaque levemente atrasado quando não há tempos
+   exatos por fala. Não altera o áudio. */
 var SYNC_BASE_LAG=0.4;
-function syncKey(){return "syncOffset-"+lang}
-function syncOffset(){return 0}
-function exactArr(e){if(!e)return null;var tt=(typeof lang!=="undefined"&&lang==="es")?e.t_es:e.t_en;return (tt&&tt.length===e.lines.length)?tt:null} function syncLag(){return (exactArr(ep)?0:SYNC_BASE_LAG)+syncOffset()}
-function fmtSync(v){return (v>0?"+":v<0?"\u2212":"")+Math.abs(v).toFixed(1).replace(".",",")+"s"}
-function syncSyncCtl(){
-  var v=syncOffset(),el=$("syncVal");if(el)el.textContent=fmtSync(v);
-  var m=$("syncMinus"),p=$("syncPlus");
-  if(m)m.disabled=v<=-5;if(p)p.disabled=v>=5;
-}
-function setSyncOffset(v){
-  v=Math.max(-5,Math.min(5,Math.round(v*2)/2));
-  store.set(syncKey(),v);syncSyncCtl();holdIdx=-1;
-  if(ep&&metaReady){idx=lineAt(au.currentTime||0);mark()}
-}
+function exactArr(e){if(!e)return null;var tt=(typeof lang!=="undefined"&&lang==="es")?e.t_es:e.t_en;return (tt&&tt.length===e.lines.length)?tt:null} function syncLag(){return exactArr(ep)?0:SYNC_BASE_LAG}
 
 /* Reprodução com a tela bloqueada: Media Session (controles na tela de bloqueio) */
 var MS=("mediaSession" in navigator)?navigator.mediaSession:null;
@@ -617,7 +598,10 @@ function msPos(){
 }
 function msState(){
   if(!MS)return;
-  try{MS.playbackState=playing?"playing":"paused"}catch(e){}
+  /* Nunca sinalizar "paused": no app instalado do iOS isso faz o sistema
+     suspender a sessão e o play da tela de bloqueio morre. O estado real
+     vem dos eventos play/pause do áudio. */
+  if(playing){try{MS.playbackState="playing"}catch(e){}}
   msPos();
 }
 function seekBy(dt){
@@ -632,11 +616,16 @@ function seekBy(dt){
 function msHandlers(){
   if(!MS||!MS.setActionHandler)return;
   function on(a,fn){try{MS.setActionHandler(a,fn)}catch(e){}}
-  /* Sem handlers de play/pause/stop de propósito: no app instalado do iOS
-     (tela inicial), o sistema suspende o JavaScript com a tela bloqueada e
-     o handler não roda — o play da tela de bloqueio morria. Sem handler, o
-     próprio iOS pausa e retoma o elemento de áudio nativamente; o estado
-     do app acompanha pelos eventos play/pause do áudio. */
+  /* Handlers síncronos e mínimos: direto no elemento de áudio, sem lógica
+     assíncrona. O estado do app acompanha pelos eventos play/pause. */
+  on("play",function(){
+    if(!ep)return;
+    if(audioFailed||!metaReady||au.readyState===0){start();return}
+    au.playbackRate=rate();
+    var p=au.play();if(p&&p.catch)p.catch(function(){});
+  });
+  on("pause",function(){wantPlay=false;try{au.pause()}catch(e){}});
+  on("stop",function(){wantPlay=false;try{au.pause()}catch(e){}});
   on("seekbackward",function(d){seekBy(-((d&&d.seekOffset)||10))});
   on("seekforward",function(d){seekBy((d&&d.seekOffset)||10)});
   on("previoustrack",function(){goEp(-1,true)});
@@ -706,7 +695,7 @@ function manualScroll(){
 })();
 function syncMini(){
   var m=$("mini");if(!m)return;
-  var show=!!ep&&$("player").hidden;
+  var show=!!ep&&$("player").hidden&&$("cover").hidden;
   m.hidden=!show;
   document.body.classList.toggle("has-mini",!!show);
   if(show&&ep){
@@ -722,6 +711,7 @@ function openPlayer(){
   scrollToLine(false);syncFollowBtn();
 }
 function closeMini(){
+  clearTimeout(endTimer);endTimer=null;
   followLine=true;syncFollowBtn();
   stop();
   ep=null;idx=0;metaReady=false;wantPlay=false;pendingSeek=0;audioFailed=false;
@@ -759,8 +749,9 @@ function durNow(){
 }
 function start(){
   if(!ep)return;
+  clearTimeout(endTimer);endTimer=null;
   store.set("last",ep.id);
-  if(audioFailed)return;
+  if(audioFailed){load(ep,true,$("player").hidden);return}
   if(!metaReady){wantPlay=true;playing=true;icon();return}
   /* Tela bloqueada por um tempo: o navegador pode ter descarregado o áudio.
      Recarrega mantendo a posição, e toca quando os metadados voltarem. */
@@ -824,7 +815,9 @@ function onTime(){
 }
 function mark(){
   var all=durNow(),now=metaReady?(au.currentTime||0):(startsArr[idx]||0);
-  $("fill").style.width=(all?Math.min(100,now/all*100):0)+"%";var mf=$("miniFill");if(mf)mf.style.width=(all?Math.min(100,now/all*100):0)+"%";
+  var pct=all?Math.min(100,now/all*100):0;
+  $("fill").style.width=pct+"%";
+  var barEl=$("bar");if(barEl){barEl.setAttribute("aria-valuenow",String(Math.round(pct)));barEl.setAttribute("aria-valuetext",fmt(now)+" de "+fmt(all))}var mf=$("miniFill");if(mf)mf.style.width=(all?Math.min(100,now/all*100):0)+"%";
   $("tnow").textContent=fmt(now);$("tall").textContent=fmt(all);
   $("tline").textContent=ep?("fala "+(idx+1)+" de "+ep.lines.length):"";
   var tx=$("tx");
@@ -834,6 +827,7 @@ function mark(){
   syncFollowBtn();
 }
 function load(e,auto,background){
+  clearTimeout(endTimer);endTimer=null;
   followLine=true;lastFollowIdx=-1;syncFollowBtn();
   holdIdx=-1;stop();ep=e;idx=pos[pkey(e.id)]||0;repFrom=-1;audioFailed=false;
   startsArr=lineStarts(e);
@@ -862,7 +856,7 @@ function renderTx(){
   $("tx").innerHTML=ep.lines.map(function(l,i){
     var sp=ep.speakers[l.s]||{};
     var pt=showPt&&l.pt?'<span class="pt">'+esc(l.pt)+"</span>":"";
-    return '<button type="button" class="ln s'+(l.s%2)+'" data-i="'+i+'" aria-label="Ouvir a fala '+(i+1)+'"><span class="av" style="background:'+COLS[l.s%2]+'" aria-hidden="true">'+esc((sp.name||"?").trim().charAt(0).toUpperCase())+'</span><span class="bub"><span class="who" style="color:'+COLS[l.s%2]+'">'+esc(sp.name||"")+'<span class="eq" aria-hidden="true"><i></i><i></i><i></i></span></span><span class="t">'+esc(LT(l))+"</span>"+pt+"</span></button>";
+    return '<button type="button" class="ln s'+(l.s%2)+'" data-i="'+i+'" aria-label="Ouvir a fala '+(i+1)+': '+esc(sp.name||"")+': '+esc(LT(l))+'"><span class="av" style="background:'+COLS[l.s%2]+'" aria-hidden="true">'+esc((sp.name||"?").trim().charAt(0).toUpperCase())+'</span><span class="bub"><span class="who" style="color:'+COLS[l.s%2]+'">'+esc(sp.name||"")+'<span class="eq" aria-hidden="true"><i></i><i></i><i></i></span></span><span class="t">'+esc(LT(l))+"</span>"+pt+"</span></button>";
   }).join("");
   $("ptState").textContent=showPt?"ligada":"desligada";
   $("swPt").setAttribute("aria-checked",showPt?"true":"false");
@@ -931,6 +925,10 @@ au.addEventListener("loadedmetadata",function(){
   if(wantPlay){wantPlay=false;var p=au.play();if(p&&p.catch)p.catch(function(){})}
   msMeta();mark();msState();
 });
+au.addEventListener("waiting",function(){if(ep&&(playing||wantPlay)){var el=$("pAudioErr");el.textContent="Carregando o áudio…";el.hidden=false}});
+au.addEventListener("stalled",function(){if(ep&&(playing||wantPlay)){var el=$("pAudioErr");el.textContent="A conexão está lenta para carregar o áudio…";el.hidden=false}});
+au.addEventListener("playing",function(){$("pAudioErr").hidden=true});
+au.addEventListener("canplay",function(){if(!audioFailed)$("pAudioErr").hidden=true});
 au.addEventListener("timeupdate",onTime);
 au.addEventListener("seeked",onTime);
 au.addEventListener("play",function(){playing=true;icon()});
@@ -939,7 +937,7 @@ au.addEventListener("ended",function(){
   playing=false;icon();
   if(!ep)return;
   done[pkey(ep.id)]=1;store.set("done",done);pos[pkey(ep.id)]=0;store.set("pos",pos);renderGroups();
-  setTimeout(function(){goEp(1,true)},900);
+  clearTimeout(endTimer);endTimer=setTimeout(function(){endTimer=null;goEp(1,true)},900);
 });
 au.addEventListener("error",function(){
   if(!ep)return;
@@ -948,7 +946,7 @@ au.addEventListener("error",function(){
     if(ep===myEp&&!metaReady){
       audioFailed=true;playing=false;wantPlay=false;icon();
       var el=$("pAudioErr");
-      el.textContent="Não encontrei o áudio natural deste episódio ("+AUD(myEp)+"). Confira se as pastas audio e audio-es estão junto deste index.html, na mesma pasta.";
+      el.textContent="Não foi possível carregar o áudio deste episódio. Verifique a conexão e toque em tocar para tentar de novo.";
       el.hidden=false;
     }
   },400);
@@ -1009,8 +1007,8 @@ $("miniPlay").addEventListener("click",function(e){e.stopPropagation();playing?s
 $("miniClose").addEventListener("click",function(e){e.stopPropagation();closeMini()});
 $("cover").addEventListener("click",function(){$("cover").hidden=true;$("home").hidden=false;renderGroups();renderGo();syncMini();window.scrollTo(0,0)});$("backCover").addEventListener("click",function(){$("player").hidden=true;$("transport").hidden=true;$("home").hidden=true;$("cover").hidden=false;document.title="TalkProEnglish";renderGo();syncMini();window.scrollTo(0,0)});var sp=store.get("speed","1");
 for(var i=0;i<$("speed").options.length;i++)if($("speed").options[i].value===String(sp))$("speed").value=String(sp);
-syncSyncCtl();document.querySelectorAll(".lang-btn").forEach(function(b){b.addEventListener("click",function(){var nl=b.getAttribute("data-lang");if(nl===lang)return;lang=nl;store.set("lang",lang);syncLangBtns();syncSyncCtl();renderGroups();renderGo();if(ep){var was=playing;load(ep,was,$("player").hidden)}})});
-syncLangBtns();syncSyncCtl();msHandlers();syncSwitches();renderChips();renderGroups();renderGo();syncSpeedBtn();icon();
+document.querySelectorAll(".lang-btn").forEach(function(b){b.addEventListener("click",function(){var nl=b.getAttribute("data-lang");if(nl===lang)return;lang=nl;store.set("lang",lang);syncLangBtns();renderGroups();renderGo();if(ep){var was=playing;load(ep,was,$("player").hidden)}})});
+syncLangBtns();msHandlers();syncSwitches();renderChips();renderGroups();renderGo();syncSpeedBtn();icon();
 })();
 </script>
 </body>
